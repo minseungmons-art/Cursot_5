@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Plan X Output - 일정 조율</title>
     <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=tap-3">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -35,7 +35,7 @@
                     <button id="reset-btn" class="btn-secondary">초기화</button>
                 </div>
             </div>
-            <p class="hint">날짜를 누르면 하루 전체가 선택됩니다. 칸을 드래그하거나 눌러 선택하고, 시간 눈금에서 위아래로 스크롤하세요.</p>
+            <p class="hint">칸을 한 번 누르면 선택되고 다시 누르면 해제됩니다. 손가락으로 위아래로 쓸어 스크롤하세요. 날짜를 누르면 하루 전체가 선택됩니다.</p>
             <div class="board" id="board" aria-label="가능한 시간 선택"></div>
             <div class="bottom-actions">
                 <a class="btn-secondary results-link" id="results">결과 보기</a>
@@ -45,6 +45,6 @@
         </section>
     </main>
     <script src="common.js" defer></script>
-    <script src="schedule.js" defer></script>
+    <script src="schedule.js?v=tap-3" defer></script>
 </body>
 </html>

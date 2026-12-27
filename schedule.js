@@ -54,7 +54,8 @@ document.addEventListener('DOMContentLoaded', async()=>{
         board.append(el('span',clock(540+row*30),'tick'));
         for(let day=0;day<7;day++){
             const i=day*28+row;
-            const b=action('',e=>{if(e.detail===0)toggleGroup([i]);},'time-cell');
+            // Touch and keyboard use native clicks. Mouse capture directs its click to the board.
+            const b=action('',()=>toggleGroup([i]),'time-cell');
             b.dataset.slot=i;
             b.setAttribute('aria-label',dayLabel(r,day)+' '+clock(540+row*30));
             cells.set(i,b);board.append(b);
@@ -66,6 +67,7 @@ document.addEventListener('DOMContentLoaded', async()=>{
         $('total').textContent='선택한 시간 '+picked.size/2+'시간';
     }
     board.onpointerdown=e=>{
+        if(e.pointerType!=='mouse')return;
         const b=e.target.closest('.time-cell');
         if(!b||e.button!==0||drag||locked())return;
         const i=Number(b.dataset.slot);
