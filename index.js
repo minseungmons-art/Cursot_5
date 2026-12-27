@@ -97,7 +97,15 @@ document.addEventListener('DOMContentLoaded',async()=>{
         $('join-pw').focus();
     }
     $('join-code').oninput=()=>{destination='schedule';$('join-btn').textContent='입장하기';};
-    $('start-day').value=datePart(new Date());
+    const startDay=$('start-day'), deadlineField=$('deadline');
+    startDay.value=datePart(new Date());
+    function syncDeadline(){
+        deadlineField.min=startDay.value ? startDay.value+'T00:00' : '';
+    }
+    startDay.addEventListener('input',syncDeadline);
+    startDay.addEventListener('change',syncDeadline);
+    window.addEventListener('pageshow',syncDeadline);
+    syncDeadline();
     $('copy-btn').onclick=()=>copyText($('generated-link').value);
     $('join-btn').onclick=async()=>{
         const id=$('join-code').value.trim(), password=$('join-pw').value, name=$('join-name').value.trim();
@@ -163,7 +171,15 @@ document.addEventListener('DOMContentLoaded',async()=>{
                 const custom=$('duration').value==='custom';
                 if(custom && !minutes.reportValidity())return;
                 const duration=custom?minutes.valueAsNumber:Number($('duration').value);
-                const deadline=$('deadline').value?new Date($('deadline').value):null;
+                syncDeadline();
+                if(!deadlineField.validity.valid){
+                    deadlineField.closest('details').open=true;
+                    deadlineField.focus();
+                    if(deadlineField.validity.rangeUnderflow)throw new Error('제출 마감은 시작일('+start+')부터 설정할 수 있어요.');
+                    deadlineField.reportValidity();
+                    return;
+                }
+                const deadline=deadlineField.value?new Date(deadlineField.value):null;
                 if(deadline && deadline<=new Date())throw new Error('마감은 현재보다 늦게 설정해 주세요.');
                 await access('create',id,password,name,{title,start,deadline,
                     duration,roster:rosterNames($('roster').value)});

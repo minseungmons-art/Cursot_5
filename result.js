@@ -107,6 +107,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         $('rename').value=r.title;
         $('people').value=r.roster.join(', ');
         const d=r.deadline?new Date(r.deadline):null;
+        $('cutoff').min=r.start ? r.start+'T00:00' : '';
         $('cutoff').value=d?datePart(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes()):'';
     }
     $('settings').onsubmit=e=>{
