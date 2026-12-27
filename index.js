@@ -119,9 +119,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
     const minutes=$('minutes');
     function showLength(){
         const n=minutes.valueAsNumber;
-        const parts=[Math.floor(n/60) ? Math.floor(n/60)+'시간' : '', n%60 ? n%60+'분' : ''];
         $('duration-note').textContent=minutes.validity.valid && Number.isInteger(n)
-            ? parts.filter(Boolean).join(' ')+' 회의 · 30분 칸 '+Math.ceil(n/30)+'개 연속 선택 필요'
+            ? durationText(n)+' 회의 · 첫 칸 09:00–'+clock(540+n)+' · 하루 '+Math.floor(DAY/n)+'칸'
             : '1분부터 840분(14시간)까지 정수로 입력해 주세요.';
     }
     function toggleLength(){

@@ -30,7 +30,12 @@ revoke all on all tables in schema pxo_private from public, anon, authenticated;
 alter table pxo_private.rooms enable row level security;
 alter table pxo_private.members enable row level security;
 
--- 7일 × 하루 28개 반시간 칸. 사용자별 제출은 한 번의 트랜잭션으로 교체한다.
+-- 기존 0~195는 30분 단위. 새 응답은 10000 + 날짜 번호 × 840 + 09시부터의 분.
+create or replace function pxo_private.valid_meeting(i integer, minutes integer)
+returns boolean language sql immutable set search_path = '' as $
+  select i between 10000 and 15879 and ((i::bigint-10000)%840) % minutes=0
+    and ((i::bigint-10000)%840)+minutes<=840
+$;
 create or replace function public.pxo_room(op text, room_code_in text, payload jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -100,7 +105,7 @@ begin
     if r.final_slot is not null or r.deadline<=clock_timestamp() then raise exception '일정 제출이 마감되었습니다.'; end if;
     select array_agg(distinct s::int order by s::int) into selected
       from jsonb_array_elements_text(payload->'slots') as a(s);
-    if selected is null or not (0<=all(selected) and 196>all(selected)) or array_position(selected,null) is not null
+    if selected is null or exists (select 1 from unnest(selected) x where not pxo_private.valid_meeting(x,r.duration)) or array_position(selected,null) is not null
       then raise exception '시간을 다시 선택해 주세요.'; end if;
     update pxo_private.members set slots=selected where room_code=r.code and nickname=who;
   elsif op in ('settings','finalize','reopen','delete') then
@@ -113,16 +118,18 @@ begin
     else
       if op='finalize' then
         chosen := (payload->>'slot')::int;
-        if chosen is null or chosen not between 0 and 195 or chosen%28+(r.duration+29)/30>28 or not exists(
+        if chosen is null or not pxo_private.valid_meeting(chosen,r.duration) or not exists(
           select 1 from pxo_private.members m where m.room_code=r.code and
-          m.slots @> array(select generate_series(chosen,chosen+(r.duration+29)/30-1))
+          (chosen=any(m.slots) or m.slots @> array(
+            select generate_series((chosen-10000)/30,(chosen-10000+r.duration-1)/30)
+          ))
         ) then raise exception '확정할 수 없는 시간입니다. 결과를 다시 확인해 주세요.'; end if;
       end if;
       update pxo_private.rooms set final_slot=chosen where code=r.code returning * into r;
     end if;
   elsif op is distinct from 'read' then raise exception '지원하지 않는 요청입니다.';
   end if;
-  return jsonb_build_object('title',r.title,'start',r.first_day,'duration',r.duration,
+  return jsonb_build_object('meetingGrid',true,'title',r.title,'start',r.first_day,'duration',r.duration,
     'deadline',r.deadline,'roster',r.roster,'final',r.final_slot,'owner',is_host,
     'members',(select jsonb_agg(jsonb_build_object('name',nickname,'slots',slots) order by nickname)
        from pxo_private.members where room_code=r.code));

@@ -21,10 +21,10 @@ document.addEventListener('DOMContentLoaded',()=>{
         const total=stats.submitted.length;
         $('heat-hint').textContent=member?member+'님의 가능한 시작 시간을 표시합니다.':
             '숫자는 참석 가능 인원입니다. 색이 진할수록 더 많이 참석할 수 있습니다. 칸을 누르거나 가리켜 명단을 확인하세요.';
-        for(let row=0;row<=28-requiredCells(r);row+=r.start?1:2){
-            board.append(el('span',clock(540+row*30),'tick'));
+        for(let row=0;row+r.duration<=DAY;row+=r.duration){
+            board.append(el('span',clock(540+row),'tick'));
             for(let day=0;day<7;day++){
-                const s=bySlot.get(day*28+row);
+                const s=bySlot.get(day*DAY+row);
                 const count=member?Number(s.yes.includes(member)):s.yes.length;
                 const b=action(member?(count?'✓':'–'):String(count),()=>detail(s),'heat-cell');
                 b.onpointerenter=b.onfocus=()=>detail(s);
@@ -40,8 +40,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         detail(bySlot.get(focusedSlot)||stats.slots[0]);
     }
     function calendarLink(){
-        const iso=dayDate(r.start,Math.floor(r.final/28));
-        const start=540+r.final%28*30;
+        const iso=dayDate(r.start,Math.floor(r.final/DAY));
+        const start=540+r.final%DAY;
         const stamp=min=>iso.replaceAll('-','')+'T'+clock(min).replace(':','')+'00';
         const a=el('a','Google 캘린더에 추가','btn-primary results-link');
         a.href='https://calendar.google.com/calendar/render?'+new URLSearchParams({
@@ -63,7 +63,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         final.hidden=r.final==null;
         final.replaceChildren();
         if(r.final!=null){
-            final.append(el('strong','확정 일정　'+dayDate(r.start,Math.floor(r.final/28)).slice(0,4)+'년 '+slotLabel(r,r.final)),calendarLink());
+            final.append(el('strong','확정 일정　'+dayDate(r.start,Math.floor(r.final/DAY)).slice(0,4)+'년 '+slotLabel(r,r.final)),calendarLink());
             if(r.owner)final.append(action('확정 취소',()=>{
                 if(confirm('확정을 취소할까요? 기존 제출 마감은 유지됩니다.'))manage('reopen');
             }));
@@ -85,7 +85,8 @@ document.addEventListener('DOMContentLoaded',()=>{
             card.append(header,badges);
             if(r.owner&&r.final==null){
                 card.append(action('일정 확정',()=>{
-                    if(confirm(slotLabel(r,s.i)+'으로 확정하고 제출을 마감할까요?'))manage('finalize',{slot:s.i});
+                    if(!r.meetingGrid)return alert('일정 확정을 위해 Supabase 설정을 업데이트해 주세요.');
+                    if(confirm(slotLabel(r,s.i)+'으로 확정하고 제출을 마감할까요?'))manage('finalize',{slot:OFFSET+s.i});
                 }));
             }
             cards.append(card);

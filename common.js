@@ -87,16 +87,44 @@ function dayLabel(r,day){
     const d=new Date(iso+'T12:00:00Z');
     return (d.getUTCMonth()+1)+'/'+d.getUTCDate()+' ('+weekdays[(d.getUTCDay()+6)%7]+')';
 }
+// IDs count minutes from 09:00, with 840 minutes per day.
+// The storage offset distinguishes these IDs from old 30-minute answers.
+const DAY=840, OFFSET=10000;
+function durationText(n){
+    return [n>=60?Math.floor(n/60)+'시간':'',n%60?n%60+'분':''].filter(Boolean).join(' ')||'0분';
+}
+function meetingStarts(duration){
+    const starts=[];
+    for(let d=0;d<7;d++)
+        for(let t=0;t+duration<=DAY;t+=duration)starts.push(d*DAY+t);
+    return starts;
+}
+function decodeRoom(r){
+    if(r.final!=null)r.final=r.final>=OFFSET?r.final-OFFSET:r.final*30;
+    const starts=meetingStarts(r.duration);
+    if(r.final!=null&&!starts.includes(r.final))starts.push(r.final);
+    for(const m of r.members){
+        if(!m.slots.length)continue;
+        if(m.slots[0]>=OFFSET){m.slots=m.slots.map(i=>i-OFFSET);continue;}
+        const old=new Set(m.slots);
+        m.legacy=true;
+        m.slots=starts.filter(i=>{
+            for(let j=Math.floor(i/30);j*30<i+r.duration;j++)if(!old.has(j))return false;
+            return true;
+        });
+    }
+    return r;
+}
 function slotLabel(r,i){
-    const t=540+(i%28)*30;
-    return dayLabel(r,Math.floor(i/28))+' '+clock(t)+'–'+clock(t+r.duration);
+    const t=540+i%DAY;
+    return dayLabel(r,Math.floor(i/DAY))+' '+clock(t)+'–'+clock(t+r.duration);
 }
 function description(r){
     return [r.start?r.start+' ~ '+dayDate(r.start,6)+' · 한국 시간':'요일 기준',r.duration+'분 회의',
         r.final!=null?'일정 확정':r.deadline?dateTime(r.deadline)+(closed(r)?' 마감됨':' 마감'):'마감 없음'].join(' · ');
 }
 async function loadRoom(){
-    if(modern(room)) return roomAction('read');
+    if(modern(room)) return decodeRoom(await roomAction('read'));
     const groups=new Map();
     for(let offset=0;;offset+=500){
         const {data,error}=await supabaseClient.from('schedules').select('day,time,user_name')
@@ -106,29 +134,23 @@ async function loadRoom(){
             const day=weekdays.indexOf(row.day), hour=Number(row.time.split(':')[0]);
             if(day<0||hour<9||hour>22)continue;
             if(!groups.has(row.user_name))groups.set(row.user_name,new Set());
-            const i=day*28+(hour-9)*2;
-            groups.get(row.user_name).add(i).add(i+1);
+            const i=day*DAY+(hour-9)*60;
+            groups.get(row.user_name).add(i);
         }
         if(data.length<500)break;
     }
     return {title:'Plan X Output',duration:60,roster:[],members:[...groups].map(([name,s])=>({name,slots:[...s]}))};
 }
-// 시작 시각은 30분 단위이며 종료 시각은 입력한 회의 길이를 그대로 사용한다.
-function requiredCells(r){return Math.ceil(r.duration/30);}
 function analyse(r){
-    const submitted=r.members.filter(m=>m.slots.length).map(m=>({name:m.name,set:new Set(m.slots)}));
+    const submitted=r.members.filter(m=>m.slots.length||m.legacy).map(m=>({name:m.name,set:new Set(m.slots)}));
     const names=[...new Set([...r.roster,...r.members.map(m=>m.name)])];
     const missing=names.filter(name=>!submitted.some(m=>m.name===name));
     const slots=[];
-    const span=requiredCells(r);
-    for(let i=0;i<196;i+=r.start?1:2){
-        if(i%28+span>28)continue;
+    const starts=meetingStarts(r.duration);
+    if(r.final!=null&&!starts.includes(r.final))starts.push(r.final);
+    for(const i of starts){
         const yes=[],no=[];
-        for(const m of submitted){
-            let ok=true;
-            for(let j=0;j<span;j++)if(!m.set.has(i+j)){ok=false;break;}
-            (ok?yes:no).push(m.name);
-        }
+        for(const m of submitted)(m.set.has(i)?yes:no).push(m.name);
         slots.push({i,yes,no});
     }
     const ranked=slots.filter(s=>s.yes.length).sort((a,b)=>b.yes.length-a.yes.length||a.i-b.i);
