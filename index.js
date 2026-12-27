@@ -1,147 +1,188 @@
-const supabaseUrl = 'https://korowqpkgcvldqmhwznw.supabase.co';
-const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtvcm93cXBrZ2N2bGRxbWh3em53Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0NzYxNDAsImV4cCI6MjA5MTA1MjE0MH0.mzKmZpR6yhZH1e2JU0Q9ImRxeOAjXT6eF5dnXDLNIro';
-const supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
+const historyKey = 'pxo_global_history';
+const historyLifetime = 15 * 24 * 60 * 60 * 1000;
 
-// [내 시간표] 클릭 시 비밀번호 모달 -> 이름 모달 순서로 띄우는 함수
-window.openScheduleWithPassword = function(roomId, defaultName) {
-    const pwModal = document.getElementById('password-modal');
-    const pwInput = document.getElementById('modal-pw-input');
-    const pwConfirmBtn = document.getElementById('modal-confirm-btn');
-    const pwCancelBtn = document.getElementById('modal-cancel-btn');
+// 이전 버전의 월/일 시:분 기록은 현재 시점보다 늦지 않은 가장 최근 연도로 해석한다.
+function lastVisit(entry, now) {
+    if (Number.isFinite(entry.visitedAt)) return entry.visitedAt;
+    const parts = /^(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})$/.exec(entry.date);
+    if (!parts) return NaN;
+    const [, month, day, hour, minute] = parts.map(Number);
+    const date = new Date(new Date(now).getFullYear(), month - 1, day, hour, minute);
+    if (date.getTime() > now) date.setFullYear(date.getFullYear() - 1);
+    if (date.getMonth() !== month - 1 || date.getDate() !== day) return NaN;
+    return date.getTime();
+}
 
-    const nameModal = document.getElementById('name-modal');
-    const nameInput = document.getElementById('modal-name-input');
-    const nameConfirmBtn = document.getElementById('name-confirm-btn');
-    const nameCancelBtn = document.getElementById('name-cancel-btn');
+function recentRooms(now = Date.now()) {
+    let entries;
+    try {
+        entries = JSON.parse(localStorage.getItem(historyKey));
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(entries)) return [];
+    return entries.filter(entry => entry && entry.id)
+        .map(entry => ({ ...entry, visitedAt: lastVisit(entry, now) }))
+        .filter(entry => entry.visitedAt > now - historyLifetime);
+}
 
-    pwInput.value = '';
-    pwModal.style.display = 'flex';
-    pwInput.focus();
+function enterRoom(roomId, userName, title) {
+    sessionStorage.setItem(`room_${roomId}`, JSON.stringify({ userName }));
+    const now = Date.now();
+    const rooms = recentRooms(now).filter(room => room.id !== roomId);
+    rooms.unshift({ id: roomId, name: userName, title, visitedAt: now });
+    localStorage.setItem(historyKey, JSON.stringify(rooms));
+    renderHistory();
+}
 
-    // 기존 이벤트 리스너 초기화 (클론 노드 활용)
-    const cleanPwConfirm = pwConfirmBtn.cloneNode(true);
-    pwConfirmBtn.parentNode.replaceChild(cleanPwConfirm, pwConfirmBtn);
-    const cleanPwCancel = pwCancelBtn.cloneNode(true);
-    pwCancelBtn.parentNode.replaceChild(cleanPwCancel, pwCancelBtn);
+let expiryTimer;
+function renderHistory() {
+    clearTimeout(expiryTimer);
+    const rooms = recentRooms();
+    const serialized = JSON.stringify(rooms);
+    if (localStorage.getItem(historyKey) !== serialized) {
+        localStorage.setItem(historyKey, serialized);
+    }
+    const list = document.getElementById('history-list');
+    list.replaceChildren();
+    document.getElementById('history-panel').style.display = rooms.length ? 'block' : 'none';
+    if (!rooms.length) return;
 
-    cleanPwCancel.addEventListener('click', () => { pwModal.style.display = 'none'; });
+    for (const room of rooms) {
+        const card = document.createElement('div');
+        card.className = 'history-card';
+        card.innerHTML = `
+            <div class="hist-info"><h3></h3><p></p></div>
+            <div class="hist-actions">
+                <button class="btn-secondary">내 시간표</button>
+                <button class="btn-primary">결과 보기</button>
+            </div>`;
+        const date = new Date(room.visitedAt);
+        const stamp = `${date.getMonth() + 1}/${date.getDate()} ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+        card.querySelector('h3').textContent = room.title || `방 ID: ${room.id}`;
+        card.querySelector('p').textContent = `${room.title ? room.id+" · " : ""}내 이름: ${room.name} | 최근 접속: ${stamp}`;
+        card.querySelector('.btn-secondary').onclick = () => prefill(room);
+        card.querySelector('.btn-primary').onclick = () => {
+            if(modern(room.id) && !session(room.id).userName) prefill(room,'result');
+            else location.href=urlFor('result',room.id);
+        };
+        list.appendChild(card);
+    }
+    const nextExpiry = Math.min(...rooms.map(room => room.visitedAt)) + historyLifetime;
+    expiryTimer = setTimeout(renderHistory, Math.max(0, nextExpiry - Date.now()));
+}
 
-    cleanPwConfirm.addEventListener('click', async () => {
-        const password = pwInput.value;
-        if (!password) { alert('비밀번호를 입력해주세요.'); return; }
+window.addEventListener('pageshow', renderHistory);
+window.addEventListener('storage', event => {
+    if (event.key === historyKey || event.key === null) renderHistory();
+});
 
-        const { data, error } = await supabaseClient.from('rooms').select('password').eq('id', roomId).single();
-        
-        if (error || !data) {
-            alert('방 정보를 찾을 수 없습니다.');
-            return;
-        }
 
-        if (data.password !== password) {
-            alert('비밀번호가 일치하지 않습니다!');
-            return;
-        }
+let destination='schedule';
+function prefill(entry,page='schedule'){
+    destination=page;
+    $('join-code').value=entry.id;
+    $('join-name').value=entry.name;
+    $('join-pw').value='';
+    $('join-btn').textContent=page==='result'?'결과 보기':'입장하기';
+    $('join-pw').focus();
+}
 
-        // 비밀번호가 맞으면 비밀번호 창은 닫고, 이름 입력 모달 오픈
-        pwModal.style.display = 'none';
-        nameInput.value = defaultName || '';
-        nameModal.style.display = 'flex';
-        nameInput.focus();
-
-        const cleanNameConfirm = nameConfirmBtn.cloneNode(true);
-        nameConfirmBtn.parentNode.replaceChild(cleanNameConfirm, nameConfirmBtn);
-        const cleanNameCancel = nameCancelBtn.cloneNode(true);
-        nameCancelBtn.parentNode.replaceChild(cleanNameCancel, nameCancelBtn);
-
-        cleanNameCancel.addEventListener('click', () => { nameModal.style.display = 'none'; });
-
-        cleanNameConfirm.addEventListener('click', () => {
-            const userName = nameInput.value.trim();
-            if (!userName) {
-                alert('이름을 입력해야 합니다.');
-                return;
+document.addEventListener('DOMContentLoaded',async()=>{
+    renderHistory();
+    $('join-code').value=room;
+    if(room){
+        const visited=recentRooms().find(h=>h.id===room);
+        if(visited)$('join-name').value=visited.name;
+        $('join-pw').focus();
+    }
+    $('join-code').oninput=()=>{destination='schedule';$('join-btn').textContent='입장하기';};
+    $('start-day').value=datePart(new Date());
+    $('copy-btn').onclick=()=>copyText($('generated-link').value);
+    $('join-btn').onclick=async()=>{
+        const id=$('join-code').value.trim(), password=$('join-pw').value, name=$('join-name').value.trim();
+        if(!id||!password||!name) return alert('방 코드와 비밀번호, 이름을 입력해 주세요.');
+        $('join-btn').disabled=true;
+        try{
+            let title;
+            if(modern(id)) title=await access('join',id,password,name);
+            else {
+                const {data,error}=await supabaseClient.from('rooms').select('password').eq('id',id).single();
+                if(error||!data||data.password!==password)throw new Error('방 코드와 비밀번호를 확인해 주세요.');
             }
+            enterRoom(id,name,title);
+            location.href=urlFor(destination,id);
+        }catch(e){alert(errorText(e));}
+        finally{$('join-btn').disabled=false;}
+    };
 
-            sessionStorage.setItem(`room_${roomId}`, JSON.stringify({ userName: userName }));
-            nameModal.style.display = 'none';
-            window.location.href = `schedule.html?room=${roomId}`;
-        });
-    });
-};
-
-document.addEventListener('DOMContentLoaded', () => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const inviteCode = urlParams.get('room');
-
-    if (inviteCode) {
-        document.getElementById('join-code').value = inviteCode;
+    const minutes=$('minutes');
+    function showLength(){
+        const n=minutes.valueAsNumber;
+        const parts=[Math.floor(n/60) ? Math.floor(n/60)+'시간' : '', n%60 ? n%60+'분' : ''];
+        $('duration-note').textContent=minutes.validity.valid && Number.isInteger(n)
+            ? parts.filter(Boolean).join(' ')+' 회의 · 30분 칸 '+Math.ceil(n/30)+'개 연속 선택 필요'
+            : '1분부터 840분(14시간)까지 정수로 입력해 주세요.';
     }
+    function toggleLength(){
+        const custom=$('duration').value==='custom';
+        $('custom-length').hidden=!custom;
+        minutes.disabled=!custom;
+        if(custom)showLength();
+    }
+    $('duration').onchange=()=>{
+        toggleLength();
+        if(!minutes.disabled)minutes.focus();
+    };
+    minutes.oninput=showLength;
+    toggleLength();
 
-    let globalHistory = JSON.parse(localStorage.getItem('pxo_global_history')) || [];
-    if (globalHistory.length > 0) {
-        const historyPanel = document.getElementById('history-panel');
-        const historyList = document.getElementById('history-list');
-        if (historyPanel && historyList) {
-            historyPanel.style.display = 'block';
-            historyList.innerHTML = '';
-            globalHistory.forEach(h => {
-                historyList.innerHTML += `
-                    <div class="history-card">
-                        <div class="hist-info">
-                            <h3>방 ID: ${h.id}</h3>
-                            <p>내 이름: ${h.name} | 최근 접속: ${h.date}</p>
-                        </div>
-                        <div class="hist-actions">
-                            <button onclick="openScheduleWithPassword('${h.id}', '${h.name}')" class="btn-secondary">내 시간표</button>
-                            <button onclick="window.location.href='result.html?room=${h.id}'" class="btn-primary">결과 보기</button>
-                        </div>
-                    </div>
-                `;
-            });
+    let ready=false;
+    try{
+        ready=await rpc('ready','');
+        $('room-settings').hidden=!ready;
+        $('setup-status').textContent='방 관리 권한은 이 브라우저에 저장됩니다. 팀원마다 다른 이름을 사용해 주세요.';
+    }catch(e){
+        if(e.code!=='PGRST202' && e.code!=='42883'){
+            $('setup-status').textContent='서버 연결을 확인한 뒤 새로고침해 주세요.';
+            return;
         }
+        $('setup-status').textContent='현재는 기존 요일별 방을 만들 수 있습니다. 날짜와 방장 기능은 Supabase 설정 후 활성화됩니다.';
     }
-
-    document.getElementById('create-btn').addEventListener('click', async () => {
-        const password = document.getElementById('create-pw').value;
-        if (!password) { alert('방 비밀번호를 입력해주세요.'); return; }
-
-        const roomId = Math.random().toString(36).substring(2, 10); 
-        const { error } = await supabaseClient.from('rooms').insert([{ id: roomId, password: password }]);
-        
-        if (!error) {
-            const inviteLink = `${window.location.origin}${window.location.pathname}?room=${roomId}`;
-            document.getElementById('generated-link').value = inviteLink;
-            document.getElementById('invite-info').style.display = 'flex';
-            document.getElementById('join-code').value = roomId;
-            document.getElementById('join-pw').value = password;
-        } else { alert('방 생성 중 오류가 발생했습니다.'); }
-    });
-
-    document.getElementById('copy-btn').addEventListener('click', () => {
-        const linkInput = document.getElementById('generated-link');
-        linkInput.select();
-        navigator.clipboard.writeText(linkInput.value).then(() => alert('초대 링크 복사 완료!'));
-    });
-
-    document.getElementById('join-btn').addEventListener('click', async () => {
-        const roomId = document.getElementById('join-code').value.trim();
-        const password = document.getElementById('join-pw').value;
-        const userName = document.getElementById('join-name').value.trim();
-
-        if (!roomId || !password || !userName) { alert('모든 정보를 입력해주세요.'); return; }
-
-        const { data, error } = await supabaseClient.from('rooms').select('password').eq('id', roomId).single();
-        if (error || !data) { alert('존재하지 않는 방이거나 코드가 잘못되었습니다.'); return; }
-        if (data.password !== password) { alert('비밀번호가 일치하지 않습니다.'); return; }
-
-        sessionStorage.setItem(`room_${roomId}`, JSON.stringify({ userName: userName }));
-
-        const today = new Date();
-        const dateStr = `${today.getMonth() + 1}/${today.getDate()} ${today.getHours()}:${String(today.getMinutes()).padStart(2, '0')}`;
-        globalHistory = globalHistory.filter(h => h.id !== roomId);
-        globalHistory.unshift({ id: roomId, name: userName, date: dateStr });
-        localStorage.setItem('pxo_global_history', JSON.stringify(globalHistory));
-
-        window.location.href = `schedule.html?room=${roomId}`;
-    });
+    $('create-btn').disabled=false;
+    $('create-btn').onclick=async()=>{
+        const password=$('create-pw').value;
+        if(!password) return alert('방 비밀번호를 입력해 주세요.');
+        $('create-btn').disabled=true;
+        try{
+            const random=crypto.randomUUID().replaceAll('-','');
+            const id=ready?'px-'+random.slice(0,10):random.slice(0,8);
+            const name=$('creator').value.trim();
+            if(ready){
+                const title=$('room-title').value.trim(), start=$('start-day').value;
+                if(!name||!title||!start)throw new Error('방 제목, 방장 이름, 시작일을 입력해 주세요.');
+                const custom=$('duration').value==='custom';
+                if(custom && !minutes.reportValidity())return;
+                const duration=custom?minutes.valueAsNumber:Number($('duration').value);
+                const deadline=$('deadline').value?new Date($('deadline').value):null;
+                if(deadline && deadline<=new Date())throw new Error('마감은 현재보다 늦게 설정해 주세요.');
+                await access('create',id,password,name,{title,start,deadline,
+                    duration,roster:rosterNames($('roster').value)});
+                enterRoom(id,name,title);
+            }else{
+                const {error}=await supabaseClient.from('rooms').insert([{id,password}]);
+                if(error)throw error;
+            }
+            $('go-room').hidden=!ready;
+            $('go-room').href=urlFor('schedule',id);
+            $('generated-link').value=new URL(urlFor('index',id),location.href).href;
+            $('invite-info').style.display='flex';
+            $('join-code').value=id;
+            $('join-pw').value=password;
+            $('join-name').value=name;
+            $('join-code').oninput();
+            $('invite-info').scrollIntoView({block:'nearest'});
+        }catch(e){alert(errorText(e));}
+        finally{$('create-btn').disabled=false;}
+    };
 });

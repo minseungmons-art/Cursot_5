@@ -15,32 +15,36 @@
     </div>
 
     <main class="glass-container main-app">
+        <button id="theme" type="button" class="btn-secondary">☀ 라이트 모드</button>
         <header class="app-header">
-            <div>
-                <h1>Plan X Output</h1>
-                <p id="welcome-text">일정 조율 중...</p>
+            <div><a class="brand" href="index.html">Plan X Output</a>
+                <h1 id="title">일정 조율</h1><p id="welcome-text">시간표를 불러오는 중입니다.</p>
             </div>
-            <button id="copy-link-btn" class="btn-secondary">🔗 방 코드 복사</button>
+            <div class="room-tools">
+                <span class="room-code">방 코드 <strong id="room-code"></strong></span>
+                <button id="copy-link-btn" class="btn-secondary">방 코드 복사</button>
+            </div>
         </header>
-
-        <section class="scheduler-section">
+        <p id="meta" class="meta" role="status"></p>
+        <section class="scheduler-section" hidden id="editor">
             <div class="scheduler-controls">
-                <span class="instruction">드래그하여 본인이 가능한 시간을 모두 선택하세요</span>
+                <strong id="total" aria-live="polite"></strong>
                 <div class="button-group">
-                    <button id="reset-btn" class="btn-secondary">선택 취소</button>
-                    <button id="confirm-btn" class="btn-primary">일정 확정하기</button>
+                    <button id="all" class="btn-secondary">전체 선택</button>
+                    <button id="undo" class="btn-secondary">실행 취소</button>
+                    <button id="reset-btn" class="btn-secondary">초기화</button>
                 </div>
             </div>
-
-            <div class="calendar-container">
-                <div class="time-column" id="time-labels"></div>
-                <div class="grid-wrapper">
-                    <div class="day-headers" id="day-headers"></div>
-                    <div class="time-grid" id="time-grid"></div>
-                </div>
+            <p class="hint">날짜를 누르면 하루 전체가 선택됩니다. 칸을 드래그하거나 눌러 선택하고, 시간 눈금에서 위아래로 스크롤하세요.</p>
+            <div class="board" id="board" aria-label="가능한 시간 선택"></div>
+            <div class="bottom-actions">
+                <a class="btn-secondary results-link" id="results">결과 보기</a>
+                <button id="share" class="btn-secondary">초대 링크 복사</button>
+                <button id="confirm-btn" class="btn-primary">일정 제출하기</button>
             </div>
         </section>
     </main>
+    <script src="common.js" defer></script>
     <script src="schedule.js" defer></script>
 </body>
 </html>

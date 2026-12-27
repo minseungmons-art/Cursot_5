@@ -15,6 +15,7 @@
     </div>
 
     <main class="glass-container auth-container">
+        <button id="theme" type="button" class="btn-secondary">☀ 라이트 모드</button>
         <div class="auth-header">
             <h1>Plan X Output</h1>
             <p>완벽한 팀 프로젝트 일정 조율</p>
@@ -24,12 +25,34 @@
             <div class="auth-panel">
                 <h2>새로운 방 만들기</h2>
                 <p>팀원들을 초대할 방을 생성하세요</p>
+                <div id="room-settings" hidden>
+                    <label>방 제목<input id="room-title" maxlength="60" placeholder="예) 디자인 3조"></label>
+                    <label>방장 이름<input id="creator" maxlength="30" placeholder="팀에 표시할 이름"></label>
+                    <div class="field-pair">
+                        <label>시작일 · 7일간<input type="date" id="start-day"></label>
+                        <label>회의 시간<select id="duration">
+                            <option value="30">30분</option><option value="60" selected>1시간</option>
+                            <option value="90">1시간 30분</option><option value="120">2시간</option>
+                            <option value="custom">그 외</option>
+                        </select></label>
+                    </div>
+                    <label id="custom-length" hidden>회의 시간 직접 입력 (분)
+                        <input id="minutes" type="number" inputmode="numeric" min="1" max="840" step="1" required disabled placeholder="예) 15 또는 150" aria-describedby="duration-note">
+                        <span id="duration-note" aria-live="polite">1분부터 840분(14시간)까지 입력할 수 있습니다.</span>
+                    </label>
+                    <details><summary>팀원 명단과 제출 마감 설정</summary>
+                        <label>팀원 이름 (선택)<input id="roster" placeholder="민지, 준호, 서연"></label>
+                        <label>제출 마감 (기기 시간)<input id="deadline" type="datetime-local"></label>
+                    </details>
+                </div>
+                <p id="setup-status" role="status">방 설정을 불러오는 중입니다.</p>
                 <input type="password" id="create-pw" placeholder="방 비밀번호 설정 (예: 1234)">
-                <button id="create-btn" class="btn-secondary">방 생성하기</button>
+                <button disabled id="create-btn" class="btn-secondary">방 생성하기</button>
                 
                 <div id="invite-info" style="display: none; margin-top: 15px; flex-direction: column; gap: 10px;">
                     <p style="color: var(--primary-color); font-size: 0.9rem; font-weight: 600;">방이 성공적으로 생성되었습니다!</p>
                     <input type="text" id="generated-link" readonly style="color: #a4b0be; background: rgba(0,0,0,0.2); font-size: 0.85rem; padding: 10px;">
+                    <a class="results-link btn-secondary" id="go-room">내 시간표 작성하기 →</a>
                     <button id="copy-btn" class="btn-primary">🔗 초대 링크 복사</button>
                 </div>
             </div>
@@ -50,36 +73,13 @@
         <div id="history-panel" style="display: none; margin-top: 40px; text-align: left;">
             <div class="divider" style="width: 100%; height: 1px; margin-bottom: 30px;"></div>
             <h2 style="font-size: 1.3rem; margin-bottom: 15px;">최근 참여한 방 기록</h2>
+            <p class="history-note">마지막 입장 후 15일이 지나면 이 기기에서 기록이 삭제됩니다.</p>
             <div id="history-list" class="history-list"></div>
         </div>
     </main>
 
+    <script src="common.js" defer></script>
     <script src="index.js" defer></script>
 
-    <!-- 비밀번호 확인 커스텀 모달창 -->
-    <div id="password-modal" class="modal-overlay" style="display: none;">
-        <div class="glass-container modal-box">
-            <h2>방 비밀번호 확인</h2>
-            <p>안전한 입장을 위해 방 비밀번호를 입력해주세요.</p>
-            <input type="password" id="modal-pw-input" placeholder="비밀번호 입력">
-            <div class="modal-buttons">
-                <button id="modal-cancel-btn" class="btn-secondary">취소</button>
-                <button id="modal-confirm-btn" class="btn-primary">확인</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 이름 입력 커스텀 모달창 -->
-    <div id="name-modal" class="modal-overlay" style="display: none;">
-        <div class="glass-container modal-box">
-            <h2>사용할 이름 입력</h2>
-            <p>방에서 사용할 본인의 이름을 입력해주세요.</p>
-            <input type="text" id="modal-name-input" placeholder="내 이름 (예: 홍길동)">
-            <div class="modal-buttons">
-                <button id="name-cancel-btn" class="btn-secondary">취소</button>
-                <button id="name-confirm-btn" class="btn-primary">확인</button>
-            </div>
-        </div>
-    </div>
 </body>
 </html>

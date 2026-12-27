@@ -1,115 +1,124 @@
-const supabaseUrl = 'https://korowqpkgcvldqmhwznw.supabase.co';
-const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtvcm93cXBrZ2N2bGRxbWh3em53Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0NzYxNDAsImV4cCI6MjA5MTA1MjE0MH0.mzKmZpR6yhZH1e2JU0Q9ImRxeOAjXT6eF5dnXDLNIro';
-const supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
-
-document.addEventListener('DOMContentLoaded', () => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const roomId = urlParams.get('room');
-
-    // 이 방에서 로그인한 내 이름 가져오기
-    const roomSession = JSON.parse(sessionStorage.getItem(`room_${roomId}`));
-    const userName = roomSession ? roomSession.userName : null;
-
-    if (!roomId || !userName) {
-        alert('이 방에 대한 정보가 없습니다. 방 코드와 이름을 다시 입력해주세요.');
-        window.location.href = `index.html${roomId ? '?room=' + roomId : ''}`;
-        return;
-    }
-
-    document.getElementById('welcome-text').innerText = `${userName}님의 가능한 시간을 모두 선택해주세요`;
-
-    document.getElementById('copy-link-btn').addEventListener('click', () => {
-        const inviteLink = `${window.location.origin}${window.location.pathname.replace('schedule.html', 'index.html')}?room=${roomId}`;
-        navigator.clipboard.writeText(inviteLink).then(() => alert('초대 링크가 복사되었습니다!'));
-    });
-
-    const days = ['월', '화', '수', '목', '금', '토', '일'];
-    const startHour = 9;
-    const endHour = 22;
-    const dayHeadersContainer = document.getElementById('day-headers');
-    const timeLabelsContainer = document.getElementById('time-labels');
-    const timeGridContainer = document.getElementById('time-grid');
-    
-    let isDragging = false;
-    let isSelecting = true;
-
-    days.forEach(day => {
-        const div = document.createElement('div');
-        div.className = 'day-header';
-        div.textContent = day;
-        dayHeadersContainer.appendChild(div);
-    });
-
-    for (let i = startHour; i <= endHour; i++) {
-        const timeLabel = document.createElement('div');
-        timeLabel.className = 'time-label';
-        timeLabel.textContent = `${i}:00`;
-        timeLabelsContainer.appendChild(timeLabel);
-
-        for (let j = 0; j < days.length; j++) {
-            const cell = document.createElement('div');
-            cell.className = 'grid-cell';
-            cell.dataset.day = j;
-            cell.dataset.time = i;
-            
-            cell.addEventListener('mousedown', () => {
-                isDragging = true;
-                isSelecting = !cell.classList.contains('selected');
-                toggleSelection(cell);
-            });
-
-            cell.addEventListener('mouseenter', () => {
-                if (isDragging) toggleSelection(cell);
-            });
-
-            timeGridContainer.appendChild(cell);
+document.addEventListener('DOMContentLoaded', async()=>{
+    const name=session(room).userName;
+    if(!room||!name){ location.replace(room?urlFor('index'):'index.html');return; }
+    $('room-code').textContent=room;
+    $('copy-link-btn').onclick=()=>copyText(room);
+    $('share').onclick=()=>copyText(new URL(urlFor('index'),location.href).href);
+    $('results').href=urlFor('result');
+    let r;
+    try {r=await loadRoom();}
+    catch(e){$('welcome-text').textContent=errorText(e);return;}
+    $('editor').hidden=false;
+    $('title').textContent=r.title;
+    $('welcome-text').textContent=name+'님의 가능한 시간을 선택해 주세요.';
+    const step=r.start?1:2;
+    const board=$('board'), cells=new Map(), headers=[], history=[];
+    let picked=new Set(r.members.find(m=>m.name===name)?.slots||[]);
+    let busy=false,drag=null;
+    const locked=()=>busy||!!closed(r);
+    function refresh(){
+        const disabled=locked();
+        $('meta').textContent=description(r)+(r.final!=null?' · '+slotLabel(r,r.final):'');
+        $('total').textContent='선택한 시간 '+(picked.size/2)+'시간';
+        $('undo').disabled=disabled||!history.length;
+        $('reset-btn').disabled=disabled||!picked.size;
+        $('all').disabled=disabled;
+        $('confirm-btn').disabled=disabled||!picked.size;
+        $('confirm-btn').textContent=busy?'저장 중…':closed(r)?'제출 마감':'일정 제출하기';
+        headers.forEach(b=>b.disabled=disabled);
+        for(const [i,b] of cells){
+            b.disabled=disabled;
+            b.setAttribute('aria-pressed',picked.has(i));
         }
     }
-
-    window.addEventListener('mouseup', () => { isDragging = false; });
-    timeGridContainer.addEventListener('mouseleave', () => { isDragging = false; });
-
-    function toggleSelection(cell) {
-        if (isSelecting) { cell.classList.add('selected'); } 
-        else { cell.classList.remove('selected'); }
+    function remember(){
+        history.push(new Set(picked));
+        if(history.length>60)history.shift();
     }
-
-    // 오직 이 방의 '내 이름'으로 저장된 일정만 불러옴
-    async function loadMySchedules() {
-        const { data } = await supabaseClient.from('schedules')
-            .select('*').eq('room_id', roomId).eq('user_name', userName);
-
-        if (data) {
-            data.forEach(item => {
-                const dayIndex = days.indexOf(item.day);
-                const hour = item.time.split(':')[0];
-                const cell = document.querySelector(`.grid-cell[data-day="${dayIndex}"][data-time="${hour}"]`);
-                if (cell) cell.classList.add('selected');
-            });
+    function change(i,on){
+        for(let j=i;j<i+step;j++)on?picked.add(j):picked.delete(j);
+    }
+    function toggleGroup(indices){
+        if(locked())return;
+        remember();
+        const on=indices.some(i=>!picked.has(i));
+        indices.forEach(i=>change(i,on));
+        refresh();
+    }
+    board.append(el('span','시간','axis'));
+    for(let day=0;day<7;day++){
+        const btn=action(dayLabel(r,day),()=>toggleGroup([...cells.keys()].filter(i=>Math.floor(i/28)===day)),'axis');
+        headers.push(btn);board.append(btn);
+    }
+    for(let row=0;row<28;row+=step){
+        board.append(el('span',clock(540+row*30),'tick'));
+        for(let day=0;day<7;day++){
+            const i=day*28+row;
+            const b=action('',e=>{if(e.detail===0)toggleGroup([i]);},'time-cell');
+            b.dataset.slot=i;
+            b.setAttribute('aria-label',dayLabel(r,day)+' '+clock(540+row*30));
+            cells.set(i,b);board.append(b);
         }
     }
-    loadMySchedules();
-
-    document.getElementById('reset-btn').addEventListener('click', () => {
-        document.querySelectorAll('.grid-cell.selected').forEach(cell => cell.classList.remove('selected'));
+    function paint(i){
+        change(i,drag.on);
+        cells.get(i).setAttribute('aria-pressed',drag.on);
+        $('total').textContent='선택한 시간 '+picked.size/2+'시간';
+    }
+    board.onpointerdown=e=>{
+        const b=e.target.closest('.time-cell');
+        if(!b||e.button!==0||drag||locked())return;
+        const i=Number(b.dataset.slot);
+        remember();drag={id:e.pointerId,on:!picked.has(i),last:i};
+        board.setPointerCapture(e.pointerId);
+        paint(i);
+    };
+    board.onpointermove=e=>{
+        if(drag?.id!==e.pointerId||locked())return;
+        const b=document.elementFromPoint(e.clientX,e.clientY)?.closest('.time-cell');
+        if(!b)return;
+        const i=Number(b.dataset.slot),last=drag.last;
+        const stride=i%28===last%28?28:Math.floor(i/28)===Math.floor(last/28)?step:0;
+        if(stride)for(let j=Math.min(i,last);j<Math.max(i,last);j+=stride)paint(j);
+        paint(i);drag.last=i;
+    };
+    board.onlostpointercapture=board.onpointerup=board.onpointercancel=e=>{
+        if(drag?.id===e.pointerId){drag=null;refresh();}
+    };
+    $('all').onclick=()=>toggleGroup([...cells.keys()]);
+    $('reset-btn').onclick=()=>{remember();picked.clear();refresh();};
+    $('undo').onclick=()=>{if(history.length)picked=history.pop();refresh();};
+    document.addEventListener('keydown',e=>{
+        if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$('undo').click();}
     });
-
-    document.getElementById('confirm-btn').addEventListener('click', async () => {
-        const cells = document.querySelectorAll('.grid-cell.selected');
-        if (cells.length === 0) { alert('시간을 최소 하나 이상 선택해주세요.'); return; }
-
-        await supabaseClient.from('schedules').delete().eq('room_id', roomId).eq('user_name', userName);
-
-        const selectedData = Array.from(cells).map(cell => ({
-            room_id: roomId,
-            user_name: userName,
-            day: days[cell.dataset.day],
-            time: `${cell.dataset.time}:00`
-        }));
-        
-        const { error } = await supabaseClient.from('schedules').insert(selectedData);
-        if (!error) {
-            window.location.href = `result.html?room=${roomId}`;
-        } else { alert('오류가 발생했습니다.'); }
-    });
+    refresh();
+    if(modern(room)){
+        setInterval(async()=>{
+            if(document.hidden||busy||drag)return;
+            try{
+                const update=await loadRoom();
+                if(busy||drag)return;
+                r=update;
+                $('title').textContent=r.title;
+                refresh();
+            }catch(e){$('meta').textContent=errorText(e);}
+        },15000);
+    }
+    $('confirm-btn').onclick=async()=>{
+        if(locked()||!picked.size)return;
+        busy=true;refresh();
+        try{
+            if(modern(room)) await roomAction('save',{slots:[...picked]});
+            else {
+                const rows=[...picked].filter(i=>i%2===0).map(i=>({
+                    room_id:room,user_name:name,day:weekdays[Math.floor(i/28)],time:(9+i%28/2)+':00'
+                }));
+                const {error}=await supabaseClient.from('schedules').delete().eq('room_id',room).eq('user_name',name);
+                if(error)throw error;
+                const saved=await supabaseClient.from('schedules').insert(rows);
+                if(saved.error)throw saved.error;
+            }
+            location.href=urlFor('result');
+        }catch(e){alert(errorText(e));busy=false;refresh();}
+    };
 });
